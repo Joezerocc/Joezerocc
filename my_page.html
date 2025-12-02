@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>第三人稱 RPG Demo - TPS 完整版</title>
+<style>
+html,body{height:100%;margin:0;overflow:hidden;font-family:system-ui;user-select:none;}
+#overlay{position:fixed;left:12px;top:12px;background:rgba(255,255,255,0.85);padding:10px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,0.15)}
+button{margin-top:6px}
+#tip{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+     background:rgba(0,0,0,0.7);color:#fff;padding:14px 20px;border-radius:10px;font-size:18px;}
+</style>
+</head>
+<body>
+
+<div id="overlay">
+  <strong>第三人稱 RPG Demo</strong>
+  <div>W/A/S/D 移動，空白鍵跳，滑鼠旋轉視角</div>
+  <button id="resetBtn">重設位置</button>
+</div>
+
+<div id="tip">點擊畫面以啟用滑鼠視角</div>
+
+<script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
+<script>
+let scene, camera, renderer, clock;
+let player, keys = {}, velocity = new THREE.Vector3(), canJump = false;
+let yaw = 0;  // 視角水平角度
+let pitch = 0; // 視角垂直角度
+
+init();
+animate();
+
+function init(){
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xbfd1e5);
+
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+
+  // 燈光
+  const hemi = new THREE.HemisphereLight(0xffffff,0x444444,0.6);
+  hemi.position.set(0,200,0); scene.add(hemi);
+  const dir = new THREE.DirectionalLight(0xffffff,0.8);
+  dir.position.set(-50,80,50); scene.add(dir);
+
+  // 地板
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(200,200),
+    new THREE.MeshStandardMaterial({color:0x7fbf7f})
+  );
+  floor.rotation.x=-Math.PI/2; scene.add(floor);
+
+  const grid = new THREE.GridHelper(200,40,0x000000,0x000000);
+  grid.material.opacity=0.25; grid.material.transparent=true;
+  scene.add(grid);
+
+  // 玩家
+  player = new THREE.Mesh(
+    new THREE.BoxGeometry(1,2,1),
+    new THREE.MeshStandardMaterial({color:0x3366ff})
+  );
+  player.position.set(0,1,0);
+  scene.add(player);
+
+  // 渲染器
+  renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  clock = new THREE.Clock();
+
+  // 鍵盤
+  window.addEventListener('keydown', e=>keys[e.code]=true);
+  window.addEventListener('keyup', e=>keys[e.code]=false);
+
+  // 滑鼠視角（Pointer Lock）
+  renderer.domElement.addEventListener('click', ()=>{
+    renderer.domElement.requestPointerLock();
+    document.getElementById("tip").style.display="none";
+  });
+
+  window.addEventListener("mousemove", e=>{
+    if (document.pointerLockElement === renderer.domElement){
+      yaw -= e.movementX * 0.002;
+      pitch -= e.movementY * 0.002;
+      pitch = Math.max(-1.0, Math.min(0.8, pitch)); // 限制俯仰角度
+    }
+  });
+
+  // 視窗尺寸調整
+  window.addEventListener('resize', ()=>{
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // 重設按鈕
+  document.getElementById('resetBtn').addEventListener('click', ()=>{
+    player.position.set(0,1,0);
+    velocity.set(0,0,0);
+  });
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, clock.getDelta());
+
+  const speed = 8;
+
+  // === 依照相機視角方向計算移動 ===
+  let move = new THREE.Vector3();
+
+  if (keys['KeyW']) move.z -= 1;
+  if (keys['KeyS']) move.z += 1;
+  if (keys['KeyA']) move.x -= 1;
+  if (keys['KeyD']) move.x += 1;
+
+  if (move.length() > 0){
+    move.normalize();
+
+    // 由 yaw/pitch 推出相機面向方向
+    const camDir = new THREE.Vector3(
+      Math.sin(yaw),
+      0,
+      Math.cos(yaw)
+    ).normalize();
+
+    // 右方向
+    const right = new THREE.Vector3();
+    right.crossVectors(camDir, new THREE.Vector3(0,1,0)).normalize();
+
+    // 組合移動輸入
+    const finalDir = new THREE.Vector3();
+    finalDir.addScaledVector(camDir, -move.z);
+    finalDir.addScaledVector(right, move.x);
+    finalDir.normalize();
+
+    // 角色面向
+    player.rotation.y = Math.atan2(finalDir.x, finalDir.z);
+
+    velocity.x = finalDir.x * speed;
+    velocity.z = finalDir.z * speed;
+  } else {
+    velocity.x = 0;
+    velocity.z = 0;
+  }
+
+  // === 重力與跳躍 ===
+  velocity.y -= 30 * dt;
+  if ((keys['Space'] || keys['KeyJ']) && canJump){
+    velocity.y = 10;
+    canJump = false;
+  }
+
+  player.position.addScaledVector(velocity, dt);
+
+  if(player.position.y <= 1){
+    velocity.y = 0;
+    player.position.y = 1;
+    canJump = true;
+  }
+
+  // === 相機跟隨角色 ===
+  const camDist = 6;
+  const camHeight = 2.5;
+
+  const camX = player.position.x + Math.sin(yaw) * camDist;
+  const camZ = player.position.z + Math.cos(yaw) * camDist;
+  const camY = player.position.y + camHeight;
+
+  camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.12);
+
+  camera.lookAt(
+    player.position.x,
+    player.position.y + 1.2 + pitch * 2,
+    player.position.z
+  );
+
+  renderer.render(scene,camera);
+}
+</script>
+</body>
+</html>
