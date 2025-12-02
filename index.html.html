@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TPS Demo - 膠囊碰撞簡化版</title>
+<style>
+html,body{height:100%;margin:0;overflow:hidden;font-family:system-ui;user-select:none;}
+#overlay{position:fixed;left:12px;top:12px;background:rgba(255,255,255,0.85);padding:10px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,0.15)}
+button{margin-top:6px}
+#tip{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+     background:rgba(0,0,0,0.7);color:#fff;padding:14px 20px;border-radius:10px;font-size:18px;}
+</style>
+</head>
+<body>
+<div id="overlay">
+  <strong>TPS Demo - 膠囊碰撞簡化版</strong>
+  <div>W/A/S/D 移動，空白鍵跳，滑鼠旋轉視角</div>
+  <button id="resetBtn">重設位置</button>
+</div>
+<div id="tip">點擊畫面以啟用滑鼠視角</div>
+
+<script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
+<script>
+let scene, camera, renderer, clock;
+let player, keys = {}, velocity = new THREE.Vector3(), canJump=false;
+let yaw=0, pitch=0;
+let colliders=[];
+
+// 玩家膠囊尺寸
+const capsuleRadius=0.5, capsuleHeight=1.0;
+
+init();
+animate();
+
+function init(){
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xbfd1e5);
+
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+
+  // 燈光
+  const hemi=new THREE.HemisphereLight(0xffffff,0x444444,0.6);
+  hemi.position.set(0,200,0); scene.add(hemi);
+  const dir=new THREE.DirectionalLight(0xffffff,0.8);
+  dir.position.set(-50,80,50); scene.add(dir);
+
+  // 地板
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x7fbf7f}));
+  floor.rotation.x=-Math.PI/2; scene.add(floor);
+  const grid=new THREE.GridHelper(200,40,0x000000,0x000000);
+  grid.material.opacity=0.25; grid.material.transparent=true; scene.add(grid);
+
+  // 玩家 Mesh
+  player=new THREE.Mesh(
+    new THREE.BoxGeometry(capsuleRadius*2, capsuleHeight+capsuleRadius*2, capsuleRadius*2),
+    new THREE.MeshStandardMaterial({color:0x3366ff})
+  );
+  player.position.set(0, capsuleHeight/2+capsuleRadius,0);
+  scene.add(player);
+
+  // 渲染器
+  renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  clock=new THREE.Clock();
+
+  // 鍵盤
+  window.addEventListener('keydown', e=>keys[e.code]=true);
+  window.addEventListener('keyup', e=>keys[e.code]=false);
+
+  // Pointer Lock
+  renderer.domElement.addEventListener('click', ()=>{
+    renderer.domElement.requestPointerLock();
+    document.getElementById("tip").style.display="none";
+  });
+  window.addEventListener("mousemove", e=>{
+    if(document.pointerLockElement===renderer.domElement){
+      yaw-=e.movementX*0.002;
+      pitch-=e.movementY*0.002;
+      pitch=Math.max(-1.0, Math.min(0.8, pitch));
+    }
+  });
+
+  window.addEventListener('resize', ()=>{
+    camera.aspect=window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', ()=>{
+    player.position.set(0,capsuleHeight/2+capsuleRadius,0);
+    velocity.set(0,0,0);
+  });
+
+  // 障礙物
+  const wall1=new THREE.Mesh(new THREE.BoxGeometry(6,3,1), new THREE.MeshStandardMaterial({color:0xaa3333}));
+  wall1.position.set(5,1.5,-5); scene.add(wall1); colliders.push(wall1);
+  const wall2=new THREE.Mesh(new THREE.BoxGeometry(1,3,6), new THREE.MeshStandardMaterial({color:0xaa3333}));
+  wall2.position.set(-5,1.5,5); scene.add(wall2); colliders.push(wall2);
+}
+
+// 膠囊 vs 盒子碰撞（簡化版）
+function capsuleCollision(){
+  const px=player.position.x, pz=player.position.z;
+  for(let obj of colliders){
+    const box=new THREE.Box3().setFromObject(obj);
+    // 最近點
+    const cx=Math.max(box.min.x, Math.min(px, box.max.x));
+    const cz=Math.max(box.min.z, Math.min(pz, box.max.z));
+    const dx=px-cx;
+    const dz=pz-cz;
+    const dist=Math.sqrt(dx*dx+dz*dz);
+    if(dist<capsuleRadius && dist>0){
+      const push=(capsuleRadius-dist)/dist;
+      player.position.x+=dx*push;
+      player.position.z+=dz*push;
+    }
+  }
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt=Math.min(0.05, clock.getDelta());
+  const speed=8;
+
+  // 移動輸入
+  let move=new THREE.Vector3();
+  if(keys['KeyW']) move.z+=1;
+  if(keys['KeyS']) move.z-=1;
+  if(keys['KeyA']) move.x+=1;
+  if(keys['KeyD']) move.x-=1;
+
+  if(move.length()>0){
+    move.normalize();
+    const camDir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw)).normalize();
+    const right=new THREE.Vector3().crossVectors(camDir,new THREE.Vector3(0,1,0)).normalize();
+    const finalDir=new THREE.Vector3();
+    finalDir.addScaledVector(camDir,-move.z);
+    finalDir.addScaledVector(right,move.x);
+    finalDir.normalize();
+    player.rotation.y=Math.atan2(finalDir.x,finalDir.z);
+    velocity.x=finalDir.x*speed;
+    velocity.z=finalDir.z*speed;
+  } else {velocity.x=0; velocity.z=0;}
+
+  // 重力 + 跳
+  velocity.y-=30*dt;
+  if((keys['Space']||keys['KeyJ']) && canJump){ velocity.y=10; canJump=false;}
+
+  // 移動
+  player.position.addScaledVector(velocity,dt);
+
+  // 撞牆
+  capsuleCollision();
+
+  // 落地
+  if(player.position.y<capsuleHeight/2+capsuleRadius){
+    player.position.y=capsuleHeight/2+capsuleRadius;
+    velocity.y=0;
+    canJump=true;
+  }
+
+  // 相機
+  const camDist=6, camHeight=2.5;
+  const camX=player.position.x+Math.sin(yaw)*camDist;
+  const camZ=player.position.z+Math.cos(yaw)*camDist;
+  const camY=player.position.y+camHeight;
+  camera.position.lerp(new THREE.Vector3(camX,camY,camZ),0.12);
+  camera.lookAt(player.position.x,player.position.y+1.2,player.position.z);
+
+  renderer.render(scene,camera);
+}
+</script>
+</body>
+</html>
