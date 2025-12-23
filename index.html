@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TPS Master - 武器建模版</title>
+<title>TPS Master - 商店整合版</title>
 <style>
     html, body { height: 100%; margin: 0; overflow: hidden; font-family: 'Segoe UI', sans-serif; user-select: none; background: #000; }
     #overlay { position: fixed; left: 12px; top: 12px; background: rgba(255,255,255,0.9); padding: 12px; border-radius: 8px; z-index: 10; border-left: 5px solid #ff0055; pointer-events: none; }
@@ -19,17 +19,26 @@
     #tip { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); color: #fff; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 24px; text-align: center; z-index: 1000; cursor: pointer; }
     .start-btn { margin-top: 20px; padding: 10px 30px; background: #00d2ff; color: #000; border-radius: 5px; font-weight: bold; }
     #level-up-msg { position: fixed; top: 30%; left: 50%; transform: translate(-50%, -50%); color: #00d2ff; font-size: 60px; font-weight: bold; display: none; text-shadow: 0 0 20px #00d2ff; pointer-events: none; z-index: 50; }
+
+    /* 商店樣式 */
+    #shop-ui { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 350px; background: rgba(10, 20, 30, 0.95); border: 3px solid #00d2ff; border-radius: 15px; padding: 25px; color: white; display: none; z-index: 100; box-shadow: 0 0 30px rgba(0, 210, 255, 0.5); }
+    .shop-title { text-align: center; color: #00d2ff; font-size: 28px; margin-bottom: 20px; border-bottom: 1px solid #333; padding-bottom: 10px; }
+    .shop-item { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; padding: 10px; background: rgba(255,255,255,0.05); border-radius: 8px; }
+    .shop-item button { background: #00d2ff; border: none; padding: 8px 15px; border-radius: 5px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+    .shop-item button:hover { background: #fff; scale: 1.05; }
+    .shop-item button:disabled { background: #555; cursor: not-allowed; }
+    #close-shop { width: 100%; margin-top: 10px; padding: 12px; background: #2ecc71; border: none; color: white; font-weight: bold; border-radius: 8px; cursor: pointer; }
 </style>
 </head>
 <body>
 
 <div id="overlay">
-    <strong>TPS EVOLUTION: WEAPON VISUALS</strong><br>
-    <small>1/2/3 切換武器 | 實體槍枝顯示</small>
+    <strong>TPS EVOLUTION: SHOP SYSTEM</strong><br>
+    <small>1/2/3 切換 | 向上抬手為向下看</small>
 </div>
 
 <div id="ui-container">
-    <div class="bar-label">HP</div>
+    <div class="bar-label">HP <span id="hpValue">100/100</span></div>
     <div id="health-wrap"><div id="health-bar"></div></div>
     <div class="bar-label">剩餘敵人進度</div>
     <div id="exp-wrap"><div id="exp-bar"></div></div>
@@ -45,9 +54,34 @@
 <div id="weapon-ui">武器：手槍 [∞]</div>
 <div id="crosshair"></div>
 
+<div id="shop-ui">
+    <div class="shop-title">補給商店</div>
+    <div id="shop-info" style="text-align:center; margin-bottom:15px; color:#ffcc00;"></div>
+    
+    <div class="shop-item">
+        <div>回復生命<br><small>Cost: 300</small></div>
+        <button onclick="buyItem('heal', 300)">購買</button>
+    </div>
+    <div class="shop-item">
+        <div>生命上限 +20<br><small>Cost: 1000</small></div>
+        <button onclick="buyItem('maxhp', 1000)">購買</button>
+    </div>
+    <div class="shop-item">
+        <div>移動速度 +10%<br><small>Cost: 1500</small></div>
+        <button onclick="buyItem('speed', 1500)">購買</button>
+    </div>
+    <div class="shop-item">
+        <div>彈藥全滿<br><small>Cost: 500</small></div>
+        <button onclick="buyItem('ammo', 500)">購買</button>
+    </div>
+    
+    <button id="close-shop" onclick="closeShop()">進入下一波</button>
+</div>
+
 <div id="tip">
-    <div style="font-size: 40px; color: #00d2ff; margin-bottom: 10px;">競技場：全副武裝</div>
-    <div>手槍 (1) / 散彈槍 (2) / 機槍 (3)</div>
+    <div style="font-size: 40px; color: #00d2ff; margin-bottom: 10px;">競技場：整合商店版</div>
+    <div>手槍(1) 散彈(2) 機槍(3)</div>
+    <div style="font-size: 16px; margin-top: 10px; color: #aaa;">(滑鼠往上推 = 鏡頭往下看)</div>
     <div class="start-btn">開始戰鬥</div>
 </div>
 
@@ -60,7 +94,14 @@ let velocity = new THREE.Vector3(), canJump = false;
 let yaw = 0, pitch = 0, camShake = 0;
 let bullets = [], enemies = [], particles = [];
 
-let score = 0, playerHealth = 100, isGameOver = false;
+// 玩家屬性
+let score = 0;
+let playerHealth = 100;
+let maxHealth = 100;
+let moveSpeed = 10;
+let isGameOver = false;
+let isInShop = false;
+
 let currentWave = 1;
 let enemiesToSpawn = 10; 
 let enemiesSpawnedSoFar = 0; 
@@ -69,7 +110,6 @@ let isWaveTransitioning = false;
 
 const ARENA_SIZE = 25; 
 
-// 武器定義
 const weaponTypes = [
     { name: "手槍", fireRate: 350, spread: 0.0, count: 1, speed: 55, color: 0x00ffff, ammo: Infinity, maxAmmo: Infinity, mesh: null },
     { name: "散彈槍", fireRate: 750, spread: 0.18, count: 8, speed: 40, color: 0xffaa00, ammo: 24, maxAmmo: 24, mesh: null },
@@ -101,21 +141,19 @@ function init() {
     floor.rotation.x = -Math.PI/2; scene.add(floor);
     scene.add(new THREE.GridHelper(ARENA_SIZE*2, 20, 0x00d2ff, 0x111111));
 
-    // 玩家本體
-    player = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x00d2ff, emissive: 0x00d2ff, emissiveIntensity: 0.3 }));
+    player = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x00d2ff }));
     player.position.y = 1.5; 
     scene.add(player);
 
-    // 武器旋轉中心 (綁定在玩家身上)
     weaponPivot = new THREE.Group();
-    weaponPivot.position.set(0, 0.4, 0); // 稍微高一點在胸口位置
+    weaponPivot.position.set(0, 0.4, 0);
     player.add(weaponPivot);
 
     createWeaponModels();
     switchWeapon(0);
 
-    // 牆壁
-    const wallMat = new THREE.MeshBasicMaterial({ color: 0x00d2ff, transparent: true, opacity: 0.15, side: THREE.DoubleSide });
+    // 圍牆
+    const wallMat = new THREE.MeshBasicMaterial({ color: 0x00d2ff, transparent: true, opacity: 0.1, side: THREE.DoubleSide });
     for(let i=0; i<4; i++) {
         const wall = new THREE.Mesh(new THREE.PlaneGeometry(ARENA_SIZE*2, 6), wallMat);
         if(i===0) wall.position.set(0,3,-ARENA_SIZE);
@@ -131,53 +169,59 @@ function init() {
     clock = new THREE.Clock();
 
     const tipUI = document.getElementById('tip');
-    tipUI.addEventListener('click', () => renderer.domElement.requestPointerLock());
+    tipUI.addEventListener('click', () => {
+        if(!isInShop) renderer.domElement.requestPointerLock();
+    });
+
     document.addEventListener('pointerlockchange', () => {
-        tipUI.style.display = (document.pointerLockElement === renderer.domElement) ? 'none' : 'flex';
+        if (document.pointerLockElement !== renderer.domElement && !isInShop && !isGameOver) {
+            tipUI.style.display = 'flex';
+        } else {
+            tipUI.style.display = 'none';
+        }
     });
 
     window.addEventListener('keydown', e => {
         keys[e.code] = true;
-        if (e.code === 'Digit1') switchWeapon(0);
-        if (e.code === 'Digit2') switchWeapon(1);
-        if (e.code === 'Digit3') switchWeapon(2);
+        if (!isInShop) {
+            if (e.code === 'Digit1') switchWeapon(0);
+            if (e.code === 'Digit2') switchWeapon(1);
+            if (e.code === 'Digit3') switchWeapon(2);
+        }
     });
     window.addEventListener('keyup', e => keys[e.code] = false);
     window.addEventListener('mousedown', e => { if(e.button === 0) isMouseDown = true; });
     window.addEventListener('mouseup', e => { if(e.button === 0) isMouseDown = false; });
+    
+    // 滑鼠反轉修改處
     window.addEventListener("mousemove", e => {
-        if(document.pointerLockElement === renderer.domElement){
+        if(document.pointerLockElement === renderer.domElement && !isInShop){
             yaw -= e.movementX * 0.002;
-            pitch -= e.movementY * 0.002;
+            pitch += e.movementY * 0.002; // 修改為 += 實現向上抬是低頭
             pitch = Math.max(-0.6, Math.min(0.4, pitch));
         }
     });
 }
 
-// 建立武器模型
 function createWeaponModels() {
     const metalMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.8, roughness: 0.2 });
-
-    // 1. 手槍模型
+    // 手槍
     const pistol = new THREE.Group();
     const pBody = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.4), metalMat);
     const pGrip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.1), metalMat);
     pGrip.position.set(0, -0.15, -0.1);
     pistol.add(pBody, pGrip);
-    pistol.position.set(0.4, 0, 0.5); // 放在玩家右前方
+    pistol.position.set(0.4, 0, 0.5);
     weaponTypes[0].mesh = pistol;
-
-    // 2. 散彈槍模型 (較粗長)
+    // 散彈
     const shotgun = new THREE.Group();
     const sBody = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.9), metalMat);
     const sBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.8), metalMat);
-    sBarrel.rotation.x = Math.PI/2;
-    sBarrel.position.z = 0.4;
+    sBarrel.rotation.x = Math.PI/2; sBarrel.position.z = 0.4;
     shotgun.add(sBody, sBarrel);
     shotgun.position.set(0.4, 0, 0.6);
     weaponTypes[1].mesh = shotgun;
-
-    // 3. 機槍模型 (有大彈鼓)
+    // 機槍
     const mg = new THREE.Group();
     const mBody = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.25, 1.0), metalMat);
     const mDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.2), metalMat);
@@ -186,7 +230,6 @@ function createWeaponModels() {
     mg.position.set(0.4, 0, 0.6);
     weaponTypes[2].mesh = mg;
 
-    // 將所有模型加入 Pivot 但預設隱藏
     weaponTypes.forEach(wp => {
         wp.mesh.visible = false;
         weaponPivot.add(wp.mesh);
@@ -194,11 +237,8 @@ function createWeaponModels() {
 }
 
 function switchWeapon(idx) {
-    // 隱藏當前武器
     weaponTypes[currentWeaponIdx].mesh.visible = false;
-    // 切換索引
     currentWeaponIdx = idx;
-    // 顯示新武器
     weaponTypes[currentWeaponIdx].mesh.visible = true;
     updateWeaponUI();
 }
@@ -207,42 +247,72 @@ function updateWeaponUI() {
     const wp = weaponTypes[currentWeaponIdx];
     const ammoText = wp.ammo === Infinity ? "∞" : wp.ammo;
     document.getElementById('weapon-ui').innerText = `武器：${wp.name} [${ammoText}]`;
+    document.getElementById('scoreText').innerText = score;
+    const hpPct = (playerHealth / maxHealth) * 100;
+    document.getElementById('health-bar').style.width = hpPct + "%";
+    document.getElementById('hpValue').innerText = `${Math.ceil(playerHealth)}/${maxHealth}`;
 }
 
-function createExplosion(pos, color) {
-    for(let i=0; i<10; i++) {
-        const p = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.15), new THREE.MeshBasicMaterial({ color: color }));
-        p.position.copy(pos);
-        p.userData.vel = new THREE.Vector3((Math.random()-0.5)*0.4, (Math.random()-0.5)*0.4, (Math.random()-0.5)*0.4);
-        p.userData.life = 1.0;
-        particles.push(p); scene.add(p);
+// 商店邏輯
+function openShop() {
+    isInShop = true;
+    document.exitPointerLock();
+    document.getElementById('shop-ui').style.display = 'block';
+    document.getElementById('shop-info').innerText = `目前分數: ${score}`;
+}
+
+function buyItem(type, cost) {
+    if (score < cost) {
+        alert("分數不足！");
+        return;
     }
+    
+    if (type === 'heal') {
+        if (playerHealth >= maxHealth) return;
+        playerHealth = maxHealth;
+    } else if (type === 'maxhp') {
+        maxHealth += 20;
+        playerHealth += 20;
+    } else if (type === 'speed') {
+        moveSpeed += 1.5;
+    } else if (type === 'ammo') {
+        weaponTypes.forEach(wp => { if(wp.ammo !== Infinity) wp.ammo = wp.maxAmmo; });
+    }
+    
+    score -= cost;
+    updateWeaponUI();
+    document.getElementById('shop-info').innerText = `目前分數: ${score}`;
+}
+
+function closeShop() {
+    isInShop = false;
+    document.getElementById('shop-ui').style.display = 'none';
+    renderer.domElement.requestPointerLock();
+    startNextWave();
+}
+
+function startNextWave() {
+    currentWave++;
+    enemiesKilledInWave = 0; enemiesSpawnedSoFar = 0;
+    enemiesToSpawn = 10 + (currentWave - 1) * 5; 
+    document.getElementById('exp-bar').style.width = "0%";
+    document.getElementById('waveText').innerText = currentWave;
+    
+    const msg = document.getElementById('level-up-msg');
+    msg.innerText = "WAVE " + currentWave;
+    msg.style.display = 'block';
+    setTimeout(() => { msg.style.display = 'none'; isWaveTransitioning = false; }, 2000);
 }
 
 function onEnemyKilled() {
     enemiesKilledInWave++;
     const progress = (enemiesKilledInWave / enemiesToSpawn) * 100;
     document.getElementById('exp-bar').style.width = progress + "%";
+    
     if(enemiesKilledInWave >= enemiesToSpawn && !isWaveTransitioning) {
         isWaveTransitioning = true;
-        setTimeout(nextWave, 1500);
+        setTimeout(openShop, 1000); // 敵人清光後一秒進商店
     }
-}
-
-function nextWave() {
-    currentWave++;
-    enemiesKilledInWave = 0; enemiesSpawnedSoFar = 0;
-    enemiesToSpawn = 10 + (currentWave - 1) * 5; 
-    document.getElementById('exp-bar').style.width = "0%";
-    document.getElementById('waveText').innerText = currentWave;
-    playerHealth = Math.min(100, playerHealth + 30);
-    document.getElementById('health-bar').style.width = playerHealth + "%";
-    weaponTypes.forEach(wp => { if(wp.ammo !== Infinity) wp.ammo = wp.maxAmmo; });
-    updateWeaponUI();
-    const msg = document.getElementById('level-up-msg');
-    msg.innerText = "WAVE " + currentWave;
-    msg.style.display = 'block';
-    setTimeout(() => { msg.style.display = 'none'; isWaveTransitioning = false; }, 2000);
 }
 
 function shoot() {
@@ -253,13 +323,8 @@ function shoot() {
     lastFireTime = now;
     if (wp.ammo !== Infinity) { wp.ammo--; updateWeaponUI(); }
 
-    // 槍口火光特效
-    const flash = new THREE.PointLight(wp.color, 5, 2);
     const flashPos = new THREE.Vector3();
     wp.mesh.getWorldPosition(flashPos);
-    flash.position.copy(flashPos);
-    scene.add(flash);
-    setTimeout(() => scene.remove(flash), 50);
 
     const baseDir = new THREE.Vector3();
     camera.getWorldDirection(baseDir);
@@ -276,15 +341,25 @@ function shoot() {
     }
 }
 
+function createExplosion(pos, color) {
+    for(let i=0; i<8; i++) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshBasicMaterial({ color: color }));
+        p.position.copy(pos);
+        p.userData.vel = new THREE.Vector3((Math.random()-0.5)*0.3, (Math.random()-0.5)*0.3, (Math.random()-0.5)*0.3);
+        p.userData.life = 1.0;
+        particles.push(p); scene.add(p);
+    }
+}
+
 function spawnEnemy() {
-    if(isGameOver || isWaveTransitioning || enemiesSpawnedSoFar >= enemiesToSpawn) return;
+    if(isGameOver || isWaveTransitioning || isInShop || enemiesSpawnedSoFar >= enemiesToSpawn) return;
     const rand = Math.random();
     let config = rand < 0.1 ? enemyConfigs[2] : (rand < 0.4 ? enemyConfigs[1] : enemyConfigs[0]);
     const angle = Math.random() * Math.PI * 2;
     const dist = ARENA_SIZE - 2;
-    const enemy = new THREE.Mesh(new THREE.BoxGeometry(config.scale, config.scale, config.scale), new THREE.MeshStandardMaterial({ color: config.color, emissive: config.color, emissiveIntensity: 0.3 }));
+    const enemy = new THREE.Mesh(new THREE.BoxGeometry(config.scale, config.scale, config.scale), new THREE.MeshStandardMaterial({ color: config.color }));
     enemy.position.set(Math.cos(angle)*dist, config.scale/2, Math.sin(angle)*dist);
-    enemy.userData = { health: config.health + Math.floor(currentWave/3), speed: config.speed, score: config.score };
+    enemy.userData = { health: config.health + Math.floor(currentWave/2), speed: config.speed, score: config.score };
     enemies.push(enemy); scene.add(enemy);
     enemiesSpawnedSoFar++;
 }
@@ -293,12 +368,11 @@ function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(0.05, clock.getDelta());
     
-    if(!isGameOver && document.pointerLockElement === renderer.domElement) {
+    if(!isGameOver && !isInShop && document.pointerLockElement === renderer.domElement) {
         if (isMouseDown) shoot();
 
-        // 武器 Pivot 跟隨準心旋轉
         weaponPivot.rotation.x = pitch; 
-        weaponPivot.rotation.y = yaw - player.rotation.y; // 修正與玩家轉向的相對位置
+        weaponPivot.rotation.y = yaw - player.rotation.y;
 
         let move = new THREE.Vector3();
         if(keys['KeyW']) move.z += 1; if(keys['KeyS']) move.z -= 1;
@@ -308,13 +382,11 @@ function animate() {
             const right = new THREE.Vector3().crossVectors(camDir, new THREE.Vector3(0, 1, 0)).normalize();
             const finalDir = new THREE.Vector3().addScaledVector(camDir, -move.z).addScaledVector(right, move.x).normalize();
             player.rotation.y = Math.atan2(finalDir.x, finalDir.z);
-            velocity.x = finalDir.x * 10; velocity.z = finalDir.z * 10;
+            velocity.x = finalDir.x * moveSpeed; velocity.z = finalDir.z * moveSpeed;
         } else { velocity.x *= 0.8; velocity.z *= 0.8; }
         
         velocity.y -= 25 * dt;
         player.position.addScaledVector(velocity, dt);
-        player.position.x = Math.max(-ARENA_SIZE+0.5, Math.min(ARENA_SIZE-0.5, player.position.x));
-        player.position.z = Math.max(-ARENA_SIZE+0.5, Math.min(ARENA_SIZE-0.5, player.position.z));
         if(player.position.y < 1.0) { player.position.y = 1.0; velocity.y = 0; canJump = true; }
         if(keys['Space'] && canJump) { velocity.y = 10; canJump = false; }
 
@@ -327,7 +399,7 @@ function animate() {
                     if(en.userData.health <= 0) {
                         createExplosion(en.position, en.material.color);
                         scene.remove(en); enemies.splice(eIdx, 1);
-                        score += en.userData.score; document.getElementById('scoreText').innerText = score;
+                        score += en.userData.score; updateWeaponUI();
                         onEnemyKilled();
                     }
                 }
@@ -335,7 +407,7 @@ function animate() {
             if(b.userData.life <= 0) { scene.remove(b); bullets.splice(bIdx, 1); }
         });
 
-        if(enemiesSpawnedSoFar < enemiesToSpawn && clock.elapsedTime - lastSpawnTime > Math.max(0.4, 1.5 - (currentWave*0.1))) { 
+        if(enemiesSpawnedSoFar < enemiesToSpawn && clock.elapsedTime - lastSpawnTime > 1.2) { 
             spawnEnemy(); lastSpawnTime = clock.elapsedTime; 
         }
         
@@ -344,9 +416,9 @@ function animate() {
             en.position.addScaledVector(dir, en.userData.speed * dt);
             en.lookAt(player.position);
             if(en.position.distanceTo(player.position) < 1.4 && Date.now() - lastHitTime > 600) {
-                playerHealth -= 20; lastHitTime = Date.now();
-                camShake = 0.6; document.getElementById('health-bar').style.width = playerHealth + "%";
-                if(playerHealth <= 0) { isGameOver = true; alert("戰敗！"); location.reload(); }
+                playerHealth -= 15; lastHitTime = Date.now();
+                camShake = 0.5; updateWeaponUI();
+                if(playerHealth <= 0) { isGameOver = true; alert("戰敗！得分: " + score); location.reload(); }
             }
         });
 
