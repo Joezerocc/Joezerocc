@@ -3,174 +3,362 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TPS Demo - 膠囊碰撞簡化版</title>
+<title>TPS Master - 武器建模版</title>
 <style>
-html,body{height:100%;margin:0;overflow:hidden;font-family:system-ui;user-select:none;}
-#overlay{position:fixed;left:12px;top:12px;background:rgba(255,255,255,0.85);padding:10px;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,0.15)}
-button{margin-top:6px}
-#tip{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
-     background:rgba(0,0,0,0.7);color:#fff;padding:14px 20px;border-radius:10px;font-size:18px;}
+    html, body { height: 100%; margin: 0; overflow: hidden; font-family: 'Segoe UI', sans-serif; user-select: none; background: #000; }
+    #overlay { position: fixed; left: 12px; top: 12px; background: rgba(255,255,255,0.9); padding: 12px; border-radius: 8px; z-index: 10; border-left: 5px solid #ff0055; pointer-events: none; }
+    #ui-container { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); width: 320px; z-index: 20; text-align: center; }
+    .bar-label { color: white; font-size: 12px; font-weight: bold; margin-bottom: 2px; text-shadow: 1px 1px 2px #000; }
+    #health-wrap { width: 100%; height: 14px; background: rgba(0,0,0,0.5); border: 2px solid #fff; border-radius: 7px; overflow: hidden; margin-bottom: 8px; }
+    #health-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #ff4d4d, #2ecc71); transition: width 0.3s ease; }
+    #exp-wrap { width: 100%; height: 10px; background: rgba(0,0,0,0.5); border: 1px solid #00d2ff; border-radius: 5px; overflow: hidden; }
+    #exp-bar { width: 0%; height: 100%; background: #00d2ff; box-shadow: 0 0 8px #00d2ff; transition: width 0.2s ease; }
+    #ui-stats { position: fixed; bottom: 20px; right: 20px; color: #00d2ff; font-size: 32px; font-weight: bold; text-shadow: 2px 2px 4px #000; text-align: right; }
+    #weapon-ui { position: fixed; bottom: 20px; left: 20px; color: #fff; font-size: 24px; font-weight: bold; background: rgba(0,0,0,0.6); padding: 10px 20px; border-radius: 10px; border: 1px solid #00d2ff; }
+    #crosshair { position: fixed; top: 50%; left: 50%; width: 14px; height: 14px; border: 2px solid #fff; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; mix-blend-mode: difference; z-index: 5; }
+    #tip { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); color: #fff; display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 24px; text-align: center; z-index: 1000; cursor: pointer; }
+    .start-btn { margin-top: 20px; padding: 10px 30px; background: #00d2ff; color: #000; border-radius: 5px; font-weight: bold; }
+    #level-up-msg { position: fixed; top: 30%; left: 50%; transform: translate(-50%, -50%); color: #00d2ff; font-size: 60px; font-weight: bold; display: none; text-shadow: 0 0 20px #00d2ff; pointer-events: none; z-index: 50; }
 </style>
 </head>
 <body>
+
 <div id="overlay">
-  <strong>TPS Demo - 膠囊碰撞簡化版</strong>
-  <div>W/A/S/D 移動，空白鍵跳，滑鼠旋轉視角</div>
-  <button id="resetBtn">重設位置</button>
+    <strong>TPS EVOLUTION: WEAPON VISUALS</strong><br>
+    <small>1/2/3 切換武器 | 實體槍枝顯示</small>
 </div>
-<div id="tip">點擊畫面以啟用滑鼠視角</div>
+
+<div id="ui-container">
+    <div class="bar-label">HP</div>
+    <div id="health-wrap"><div id="health-bar"></div></div>
+    <div class="bar-label">剩餘敵人進度</div>
+    <div id="exp-wrap"><div id="exp-bar"></div></div>
+</div>
+
+<div id="level-up-msg">WAVE CLEAR!</div>
+
+<div id="ui-stats">
+    WAVE: <span id="waveText">1</span><br>
+    SCORE: <span id="scoreText">0</span>
+</div>
+
+<div id="weapon-ui">武器：手槍 [∞]</div>
+<div id="crosshair"></div>
+
+<div id="tip">
+    <div style="font-size: 40px; color: #00d2ff; margin-bottom: 10px;">競技場：全副武裝</div>
+    <div>手槍 (1) / 散彈槍 (2) / 機槍 (3)</div>
+    <div class="start-btn">開始戰鬥</div>
+</div>
 
 <script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
 <script>
+/** 遊戲狀態與參數 **/
 let scene, camera, renderer, clock;
-let player, keys = {}, velocity = new THREE.Vector3(), canJump=false;
-let yaw=0, pitch=0;
-let colliders=[];
+let player, weaponPivot, keys = {}, isMouseDown = false;
+let velocity = new THREE.Vector3(), canJump = false;
+let yaw = 0, pitch = 0, camShake = 0;
+let bullets = [], enemies = [], particles = [];
 
-// 玩家膠囊尺寸
-const capsuleRadius=0.5, capsuleHeight=1.0;
+let score = 0, playerHealth = 100, isGameOver = false;
+let currentWave = 1;
+let enemiesToSpawn = 10; 
+let enemiesSpawnedSoFar = 0; 
+let enemiesKilledInWave = 0; 
+let isWaveTransitioning = false;
+
+const ARENA_SIZE = 25; 
+
+// 武器定義
+const weaponTypes = [
+    { name: "手槍", fireRate: 350, spread: 0.0, count: 1, speed: 55, color: 0x00ffff, ammo: Infinity, maxAmmo: Infinity, mesh: null },
+    { name: "散彈槍", fireRate: 750, spread: 0.18, count: 8, speed: 40, color: 0xffaa00, ammo: 24, maxAmmo: 24, mesh: null },
+    { name: "機槍", fireRate: 90, spread: 0.05, count: 1, speed: 65, color: 0xffff00, ammo: 120, maxAmmo: 120, mesh: null }
+];
+let currentWeaponIdx = 0;
+
+const enemyConfigs = [
+    { type: 'normal', color: 0xff3300, speed: 4.5, health: 1, scale: 1.2, score: 100 },
+    { type: 'scout', color: 0xffff00, speed: 8.5, health: 1, scale: 0.7, score: 250 },
+    { type: 'tank', color: 0x8800ff, speed: 2.2, health: 8, scale: 2.5, score: 1000 }
+];
+
+let lastSpawnTime = 0, lastHitTime = 0, lastFireTime = 0;
 
 init();
 animate();
 
-function init(){
-  scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xbfd1e5);
+function init() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05050a);
+    scene.fog = new THREE.FogExp2(0x05050a, 0.02);
+    camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+    
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.7); scene.add(hemi);
+    const dir = new THREE.DirectionalLight(0xffffff, 1); dir.position.set(20, 40, 20); scene.add(dir);
 
-  camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(ARENA_SIZE*2, ARENA_SIZE*2), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+    floor.rotation.x = -Math.PI/2; scene.add(floor);
+    scene.add(new THREE.GridHelper(ARENA_SIZE*2, 20, 0x00d2ff, 0x111111));
 
-  // 燈光
-  const hemi=new THREE.HemisphereLight(0xffffff,0x444444,0.6);
-  hemi.position.set(0,200,0); scene.add(hemi);
-  const dir=new THREE.DirectionalLight(0xffffff,0.8);
-  dir.position.set(-50,80,50); scene.add(dir);
+    // 玩家本體
+    player = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x00d2ff, emissive: 0x00d2ff, emissiveIntensity: 0.3 }));
+    player.position.y = 1.5; 
+    scene.add(player);
 
-  // 地板
-  const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x7fbf7f}));
-  floor.rotation.x=-Math.PI/2; scene.add(floor);
-  const grid=new THREE.GridHelper(200,40,0x000000,0x000000);
-  grid.material.opacity=0.25; grid.material.transparent=true; scene.add(grid);
+    // 武器旋轉中心 (綁定在玩家身上)
+    weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0, 0.4, 0); // 稍微高一點在胸口位置
+    player.add(weaponPivot);
 
-  // 玩家 Mesh
-  player=new THREE.Mesh(
-    new THREE.BoxGeometry(capsuleRadius*2, capsuleHeight+capsuleRadius*2, capsuleRadius*2),
-    new THREE.MeshStandardMaterial({color:0x3366ff})
-  );
-  player.position.set(0, capsuleHeight/2+capsuleRadius,0);
-  scene.add(player);
+    createWeaponModels();
+    switchWeapon(0);
 
-  // 渲染器
-  renderer=new THREE.WebGLRenderer({antialias:true});
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  document.body.appendChild(renderer.domElement);
-
-  clock=new THREE.Clock();
-
-  // 鍵盤
-  window.addEventListener('keydown', e=>keys[e.code]=true);
-  window.addEventListener('keyup', e=>keys[e.code]=false);
-
-  // Pointer Lock
-  renderer.domElement.addEventListener('click', ()=>{
-    renderer.domElement.requestPointerLock();
-    document.getElementById("tip").style.display="none";
-  });
-  window.addEventListener("mousemove", e=>{
-    if(document.pointerLockElement===renderer.domElement){
-      yaw-=e.movementX*0.002;
-      pitch-=e.movementY*0.002;
-      pitch=Math.max(-1.0, Math.min(0.8, pitch));
+    // 牆壁
+    const wallMat = new THREE.MeshBasicMaterial({ color: 0x00d2ff, transparent: true, opacity: 0.15, side: THREE.DoubleSide });
+    for(let i=0; i<4; i++) {
+        const wall = new THREE.Mesh(new THREE.PlaneGeometry(ARENA_SIZE*2, 6), wallMat);
+        if(i===0) wall.position.set(0,3,-ARENA_SIZE);
+        if(i===1) wall.position.set(0,3,ARENA_SIZE);
+        if(i===2) { wall.position.set(-ARENA_SIZE,3,0); wall.rotation.y = Math.PI/2; }
+        if(i===3) { wall.position.set(ARENA_SIZE,3,0); wall.rotation.y = Math.PI/2; }
+        scene.add(wall);
     }
-  });
 
-  window.addEventListener('resize', ()=>{
-    camera.aspect=window.innerWidth/window.innerHeight;
-    camera.updateProjectionMatrix();
+    renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
-  });
+    document.body.appendChild(renderer.domElement);
+    clock = new THREE.Clock();
 
-  document.getElementById('resetBtn').addEventListener('click', ()=>{
-    player.position.set(0,capsuleHeight/2+capsuleRadius,0);
-    velocity.set(0,0,0);
-  });
+    const tipUI = document.getElementById('tip');
+    tipUI.addEventListener('click', () => renderer.domElement.requestPointerLock());
+    document.addEventListener('pointerlockchange', () => {
+        tipUI.style.display = (document.pointerLockElement === renderer.domElement) ? 'none' : 'flex';
+    });
 
-  // 障礙物
-  const wall1=new THREE.Mesh(new THREE.BoxGeometry(6,3,1), new THREE.MeshStandardMaterial({color:0xaa3333}));
-  wall1.position.set(5,1.5,-5); scene.add(wall1); colliders.push(wall1);
-  const wall2=new THREE.Mesh(new THREE.BoxGeometry(1,3,6), new THREE.MeshStandardMaterial({color:0xaa3333}));
-  wall2.position.set(-5,1.5,5); scene.add(wall2); colliders.push(wall2);
+    window.addEventListener('keydown', e => {
+        keys[e.code] = true;
+        if (e.code === 'Digit1') switchWeapon(0);
+        if (e.code === 'Digit2') switchWeapon(1);
+        if (e.code === 'Digit3') switchWeapon(2);
+    });
+    window.addEventListener('keyup', e => keys[e.code] = false);
+    window.addEventListener('mousedown', e => { if(e.button === 0) isMouseDown = true; });
+    window.addEventListener('mouseup', e => { if(e.button === 0) isMouseDown = false; });
+    window.addEventListener("mousemove", e => {
+        if(document.pointerLockElement === renderer.domElement){
+            yaw -= e.movementX * 0.002;
+            pitch -= e.movementY * 0.002;
+            pitch = Math.max(-0.6, Math.min(0.4, pitch));
+        }
+    });
 }
 
-// 膠囊 vs 盒子碰撞（簡化版）
-function capsuleCollision(){
-  const px=player.position.x, pz=player.position.z;
-  for(let obj of colliders){
-    const box=new THREE.Box3().setFromObject(obj);
-    // 最近點
-    const cx=Math.max(box.min.x, Math.min(px, box.max.x));
-    const cz=Math.max(box.min.z, Math.min(pz, box.max.z));
-    const dx=px-cx;
-    const dz=pz-cz;
-    const dist=Math.sqrt(dx*dx+dz*dz);
-    if(dist<capsuleRadius && dist>0){
-      const push=(capsuleRadius-dist)/dist;
-      player.position.x+=dx*push;
-      player.position.z+=dz*push;
+// 建立武器模型
+function createWeaponModels() {
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.8, roughness: 0.2 });
+
+    // 1. 手槍模型
+    const pistol = new THREE.Group();
+    const pBody = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.4), metalMat);
+    const pGrip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.1), metalMat);
+    pGrip.position.set(0, -0.15, -0.1);
+    pistol.add(pBody, pGrip);
+    pistol.position.set(0.4, 0, 0.5); // 放在玩家右前方
+    weaponTypes[0].mesh = pistol;
+
+    // 2. 散彈槍模型 (較粗長)
+    const shotgun = new THREE.Group();
+    const sBody = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.9), metalMat);
+    const sBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.8), metalMat);
+    sBarrel.rotation.x = Math.PI/2;
+    sBarrel.position.z = 0.4;
+    shotgun.add(sBody, sBarrel);
+    shotgun.position.set(0.4, 0, 0.6);
+    weaponTypes[1].mesh = shotgun;
+
+    // 3. 機槍模型 (有大彈鼓)
+    const mg = new THREE.Group();
+    const mBody = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.25, 1.0), metalMat);
+    const mDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.2), metalMat);
+    mDrum.position.set(0, -0.2, 0);
+    mg.add(mBody, mDrum);
+    mg.position.set(0.4, 0, 0.6);
+    weaponTypes[2].mesh = mg;
+
+    // 將所有模型加入 Pivot 但預設隱藏
+    weaponTypes.forEach(wp => {
+        wp.mesh.visible = false;
+        weaponPivot.add(wp.mesh);
+    });
+}
+
+function switchWeapon(idx) {
+    // 隱藏當前武器
+    weaponTypes[currentWeaponIdx].mesh.visible = false;
+    // 切換索引
+    currentWeaponIdx = idx;
+    // 顯示新武器
+    weaponTypes[currentWeaponIdx].mesh.visible = true;
+    updateWeaponUI();
+}
+
+function updateWeaponUI() {
+    const wp = weaponTypes[currentWeaponIdx];
+    const ammoText = wp.ammo === Infinity ? "∞" : wp.ammo;
+    document.getElementById('weapon-ui').innerText = `武器：${wp.name} [${ammoText}]`;
+}
+
+function createExplosion(pos, color) {
+    for(let i=0; i<10; i++) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.15), new THREE.MeshBasicMaterial({ color: color }));
+        p.position.copy(pos);
+        p.userData.vel = new THREE.Vector3((Math.random()-0.5)*0.4, (Math.random()-0.5)*0.4, (Math.random()-0.5)*0.4);
+        p.userData.life = 1.0;
+        particles.push(p); scene.add(p);
     }
-  }
 }
 
-function animate(){
-  requestAnimationFrame(animate);
-  const dt=Math.min(0.05, clock.getDelta());
-  const speed=8;
+function onEnemyKilled() {
+    enemiesKilledInWave++;
+    const progress = (enemiesKilledInWave / enemiesToSpawn) * 100;
+    document.getElementById('exp-bar').style.width = progress + "%";
+    if(enemiesKilledInWave >= enemiesToSpawn && !isWaveTransitioning) {
+        isWaveTransitioning = true;
+        setTimeout(nextWave, 1500);
+    }
+}
 
-  // 移動輸入
-  let move=new THREE.Vector3();
-  if(keys['KeyW']) move.z+=1;
-  if(keys['KeyS']) move.z-=1;
-  if(keys['KeyA']) move.x+=1;
-  if(keys['KeyD']) move.x-=1;
+function nextWave() {
+    currentWave++;
+    enemiesKilledInWave = 0; enemiesSpawnedSoFar = 0;
+    enemiesToSpawn = 10 + (currentWave - 1) * 5; 
+    document.getElementById('exp-bar').style.width = "0%";
+    document.getElementById('waveText').innerText = currentWave;
+    playerHealth = Math.min(100, playerHealth + 30);
+    document.getElementById('health-bar').style.width = playerHealth + "%";
+    weaponTypes.forEach(wp => { if(wp.ammo !== Infinity) wp.ammo = wp.maxAmmo; });
+    updateWeaponUI();
+    const msg = document.getElementById('level-up-msg');
+    msg.innerText = "WAVE " + currentWave;
+    msg.style.display = 'block';
+    setTimeout(() => { msg.style.display = 'none'; isWaveTransitioning = false; }, 2000);
+}
 
-  if(move.length()>0){
-    move.normalize();
-    const camDir=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw)).normalize();
-    const right=new THREE.Vector3().crossVectors(camDir,new THREE.Vector3(0,1,0)).normalize();
-    const finalDir=new THREE.Vector3();
-    finalDir.addScaledVector(camDir,-move.z);
-    finalDir.addScaledVector(right,move.x);
-    finalDir.normalize();
-    player.rotation.y=Math.atan2(finalDir.x,finalDir.z);
-    velocity.x=finalDir.x*speed;
-    velocity.z=finalDir.z*speed;
-  } else {velocity.x=0; velocity.z=0;}
+function shoot() {
+    const now = Date.now();
+    const wp = weaponTypes[currentWeaponIdx];
+    if (now - lastFireTime < wp.fireRate || wp.ammo <= 0) return;
 
-  // 重力 + 跳
-  velocity.y-=30*dt;
-  if((keys['Space']||keys['KeyJ']) && canJump){ velocity.y=10; canJump=false;}
+    lastFireTime = now;
+    if (wp.ammo !== Infinity) { wp.ammo--; updateWeaponUI(); }
 
-  // 移動
-  player.position.addScaledVector(velocity,dt);
+    // 槍口火光特效
+    const flash = new THREE.PointLight(wp.color, 5, 2);
+    const flashPos = new THREE.Vector3();
+    wp.mesh.getWorldPosition(flashPos);
+    flash.position.copy(flashPos);
+    scene.add(flash);
+    setTimeout(() => scene.remove(flash), 50);
 
-  // 撞牆
-  capsuleCollision();
+    const baseDir = new THREE.Vector3();
+    camera.getWorldDirection(baseDir);
+    for (let i = 0; i < wp.count; i++) {
+        const bullet = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 6), new THREE.MeshBasicMaterial({ color: wp.color }));
+        bullet.position.copy(flashPos);
+        const finalDir = baseDir.clone();
+        finalDir.x += (Math.random()-0.5)*wp.spread;
+        finalDir.y += (Math.random()-0.5)*wp.spread;
+        finalDir.z += (Math.random()-0.5)*wp.spread;
+        bullet.userData.vel = finalDir.normalize().multiplyScalar(wp.speed);
+        bullet.userData.life = 1.5;
+        bullets.push(bullet); scene.add(bullet);
+    }
+}
 
-  // 落地
-  if(player.position.y<capsuleHeight/2+capsuleRadius){
-    player.position.y=capsuleHeight/2+capsuleRadius;
-    velocity.y=0;
-    canJump=true;
-  }
+function spawnEnemy() {
+    if(isGameOver || isWaveTransitioning || enemiesSpawnedSoFar >= enemiesToSpawn) return;
+    const rand = Math.random();
+    let config = rand < 0.1 ? enemyConfigs[2] : (rand < 0.4 ? enemyConfigs[1] : enemyConfigs[0]);
+    const angle = Math.random() * Math.PI * 2;
+    const dist = ARENA_SIZE - 2;
+    const enemy = new THREE.Mesh(new THREE.BoxGeometry(config.scale, config.scale, config.scale), new THREE.MeshStandardMaterial({ color: config.color, emissive: config.color, emissiveIntensity: 0.3 }));
+    enemy.position.set(Math.cos(angle)*dist, config.scale/2, Math.sin(angle)*dist);
+    enemy.userData = { health: config.health + Math.floor(currentWave/3), speed: config.speed, score: config.score };
+    enemies.push(enemy); scene.add(enemy);
+    enemiesSpawnedSoFar++;
+}
 
-  // 相機
-  const camDist=6, camHeight=2.5;
-  const camX=player.position.x+Math.sin(yaw)*camDist;
-  const camZ=player.position.z+Math.cos(yaw)*camDist;
-  const camY=player.position.y+camHeight;
-  camera.position.lerp(new THREE.Vector3(camX,camY,camZ),0.12);
-  camera.lookAt(player.position.x,player.position.y+1.2,player.position.z);
+function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, clock.getDelta());
+    
+    if(!isGameOver && document.pointerLockElement === renderer.domElement) {
+        if (isMouseDown) shoot();
 
-  renderer.render(scene,camera);
+        // 武器 Pivot 跟隨準心旋轉
+        weaponPivot.rotation.x = pitch; 
+        weaponPivot.rotation.y = yaw - player.rotation.y; // 修正與玩家轉向的相對位置
+
+        let move = new THREE.Vector3();
+        if(keys['KeyW']) move.z += 1; if(keys['KeyS']) move.z -= 1;
+        if(keys['KeyA']) move.x += 1; if(keys['KeyD']) move.x -= 1;
+        if(move.length() > 0) {
+            const camDir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).normalize();
+            const right = new THREE.Vector3().crossVectors(camDir, new THREE.Vector3(0, 1, 0)).normalize();
+            const finalDir = new THREE.Vector3().addScaledVector(camDir, -move.z).addScaledVector(right, move.x).normalize();
+            player.rotation.y = Math.atan2(finalDir.x, finalDir.z);
+            velocity.x = finalDir.x * 10; velocity.z = finalDir.z * 10;
+        } else { velocity.x *= 0.8; velocity.z *= 0.8; }
+        
+        velocity.y -= 25 * dt;
+        player.position.addScaledVector(velocity, dt);
+        player.position.x = Math.max(-ARENA_SIZE+0.5, Math.min(ARENA_SIZE-0.5, player.position.x));
+        player.position.z = Math.max(-ARENA_SIZE+0.5, Math.min(ARENA_SIZE-0.5, player.position.z));
+        if(player.position.y < 1.0) { player.position.y = 1.0; velocity.y = 0; canJump = true; }
+        if(keys['Space'] && canJump) { velocity.y = 10; canJump = false; }
+
+        bullets.forEach((b, bIdx) => {
+            b.position.addScaledVector(b.userData.vel, dt);
+            b.userData.life -= dt;
+            enemies.forEach((en, eIdx) => {
+                if(b.position.distanceTo(en.position) < (en.geometry.parameters.width)) {
+                    en.userData.health -= 1; createExplosion(b.position, 0xffffff); b.userData.life = 0;
+                    if(en.userData.health <= 0) {
+                        createExplosion(en.position, en.material.color);
+                        scene.remove(en); enemies.splice(eIdx, 1);
+                        score += en.userData.score; document.getElementById('scoreText').innerText = score;
+                        onEnemyKilled();
+                    }
+                }
+            });
+            if(b.userData.life <= 0) { scene.remove(b); bullets.splice(bIdx, 1); }
+        });
+
+        if(enemiesSpawnedSoFar < enemiesToSpawn && clock.elapsedTime - lastSpawnTime > Math.max(0.4, 1.5 - (currentWave*0.1))) { 
+            spawnEnemy(); lastSpawnTime = clock.elapsedTime; 
+        }
+        
+        enemies.forEach(en => {
+            const dir = new THREE.Vector3().subVectors(player.position, en.position).normalize();
+            en.position.addScaledVector(dir, en.userData.speed * dt);
+            en.lookAt(player.position);
+            if(en.position.distanceTo(player.position) < 1.4 && Date.now() - lastHitTime > 600) {
+                playerHealth -= 20; lastHitTime = Date.now();
+                camShake = 0.6; document.getElementById('health-bar').style.width = playerHealth + "%";
+                if(playerHealth <= 0) { isGameOver = true; alert("戰敗！"); location.reload(); }
+            }
+        });
+
+        particles.forEach((p, i) => { p.position.add(p.userData.vel); p.userData.life -= 0.04; if(p.userData.life <= 0) { scene.remove(p); particles.splice(i, 1); } });
+    }
+
+    camShake *= 0.9;
+    const shake = new THREE.Vector3((Math.random()-0.5)*camShake, (Math.random()-0.5)*camShake, (Math.random()-0.5)*camShake);
+    const camTarget = new THREE.Vector3(player.position.x + Math.sin(yaw)*6, player.position.y + 2.5 + Math.sin(pitch)*6, player.position.z + Math.cos(yaw)*6).add(shake);
+    camera.position.lerp(camTarget, 0.2);
+    camera.lookAt(player.position.x, player.position.y + 0.5, player.position.z);
+    renderer.render(scene, camera);
 }
 </script>
 </body>
